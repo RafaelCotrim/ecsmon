@@ -23,7 +23,7 @@ impl PluginGroup for ECSMosDefaultPlugins {
                 }),
                 ..default()
             }
-        ))
+        ).disable::<bevy::log::LogPlugin>())
 
         // External
         .add(FpsCounterPlugin)

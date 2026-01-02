@@ -8,6 +8,6 @@ pub struct SimulationConfiguration{
 
 impl Default for SimulationConfiguration {
     fn default() -> Self {
-        Self { simulation_time_step: 0.2 }
+        Self { simulation_time_step: 0.1 }
     }
 }

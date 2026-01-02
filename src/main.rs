@@ -4,6 +4,10 @@ mod resources;
 pub mod scenarios;
 mod utils;
 
+use std::{fs::{File, OpenOptions}, time::Instant};
+use clap::{arg, command, Parser};
+use csv::Writer;
+
 use bevy::{
     color::palettes::{
         css::{BLACK, RED},
@@ -44,43 +48,59 @@ use crate::plugins::spawner::{
     plugin::SpawnerPlugin,
 };
 
-fn main() {
-    let mut app = App::new();
-    // app.add_plugins(ECSMosDefaultPlugins)
-    //     .add_plugins(KinematicsPlugin)
-    //     .add_plugins(SimpleObjective)
-    //     .add_plugins((SimulationAreaPlugin {
-    //         simulation_area: Rect::from_center_size(Vec2::ZERO, Vec2::new(120., 60.)),
-    //     },))
-    //     .add_plugins(SocialForcesPlugin {
-    //         configuration: SocialForcesModelConfiguration {
-    //             forces: ForceConfiguration {
-    //                 motivation_force: MotivationForceComputationStrategy::FlowFieldPathFinding,
-    //                 obstacle_force: ObstacleForceComputationStrategy::Direct,
-    //                 repulsion_force: RepulsionForceComputationStrategy::Direct,
-    //                 ..Default::default()
-    //             },
-    //             ..Default::default()
-    //         },
-    //         ..Default::default()
-    //     })
-    //     .add_plugins((FlowFieldPathfindingPlugin {
-    //         cell_size: 2. * 0.3,
-    //         ..Default::default()
-    //     },))
-    //     .add_plugins(TrackingPlugin::default())
-    //     .add_plugins(StartTimePluging)
-    //     // .add_plugins(AutoEndSimulationPlugin)
-    //     .add_plugins(SpawnerPlugin)
-    //     .add_systems(Startup, setup)
-    //     .run();
+#[derive(Resource)]
+pub struct TestInterval(pub f32);
 
-    narrow_opening_app(&mut app);
-    // corridor_app(&mut app);
-    app.run();
+#[derive(Parser, Debug)]
+#[command(author, version, about)]
+struct Args {
+    /// Name of the test scenario
+    #[arg(short, long)]
+    scenario: String,
+
+    /// Interval to test (can be specified multiple times)
+    #[arg(short, long)]
+    interval: f32,
 }
 
-fn narrow_opening_app(app: &mut App) {
+fn main() {
+    
+    let args = Args::parse();
+
+    let file = OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open("time.csv").unwrap();
+
+    let mut writer = Writer::from_writer(file);
+
+    // Write header
+
+    // Run test for each interval
+    let mut app = App::new();
+    if args.scenario == "narrow"{
+        narrow_opening_app(&mut app, args.interval);
+    } else if args.scenario == "corridor" {
+        corridor_app(&mut app, args.interval);
+    }
+    
+    let start = Instant::now();
+    
+    app.run();
+    let duration = start.elapsed();
+    app.cleanup();
+    // Write the result in milliseconds
+    writer.write_record(&[
+        &args.scenario,
+        &args.interval.to_string(),
+        &duration.as_secs_f64().to_string()
+    ]).unwrap();
+
+    writer.flush().unwrap();
+    
+}
+
+fn narrow_opening_app(app: &mut App, interval: f32) {
     app.add_plugins(ECSMosDefaultPlugins)
         .add_plugins(KinematicsPlugin)
         .add_plugins(SimpleObjective)
@@ -107,10 +127,11 @@ fn narrow_opening_app(app: &mut App) {
         .add_plugins(StartTimePluging)
         // .add_plugins(AutoEndSimulationPlugin)
         .add_plugins(SpawnerPlugin)
-        .add_systems(Startup, narrow_opening_setup);
+        .add_systems(Startup, narrow_opening_setup)
+        .insert_resource(TestInterval(interval));
 }
 
-fn narrow_opening_setup(mut commands: Commands, mut materials: ResMut<Assets<ColorMaterial>>) {
+fn narrow_opening_setup(mut commands: Commands, mut materials: ResMut<Assets<ColorMaterial>>, interval: Res<TestInterval>) {
     commands.insert_resource(SimulationConfiguration::default());
 
     let objective = commands
@@ -128,9 +149,9 @@ fn narrow_opening_setup(mut commands: Commands, mut materials: ResMut<Assets<Col
         Position::from(Vec2::new((-21. / 2.) + 1., 0.)),
         SpawnerArea(Vec2::new(1., 21./2.)),
         SpawnerSchedule {
-            start_time: 0.,
+            start_time: 5000000.,
             end_time: 2000000.,
-            interval: 0.8,
+            interval: interval.0,
             last_spawn: 0.,
         },
         SpawnerDestination(objective),
@@ -148,15 +169,15 @@ fn narrow_opening_setup(mut commands: Commands, mut materials: ResMut<Assets<Col
     let points = vec![
         Vec2::new(0., 0.),
         Vec2::new(2., 0.),
-        Vec2::new(2., 9.),
-        Vec2::new(0., 9.),
+        Vec2::new(2., 8.),
+        Vec2::new(0., 8.),
         Vec2::new(0., 0.),
     ];
 
     commands.spawn((
         Obstacle,
         Shape::Polygon(points.clone()),
-        Position::from(Vec2::new(0., 1.5)),
+        Position::from(Vec2::new(0., 2.5)),
     ));
 
     commands.spawn((
@@ -166,7 +187,7 @@ fn narrow_opening_setup(mut commands: Commands, mut materials: ResMut<Assets<Col
     ));
 }
 
-fn corridor_app(app: &mut App) {
+fn corridor_app(app: &mut App,  interval: f32) {
     app.add_plugins(ECSMosDefaultPlugins)
         .add_plugins(KinematicsPlugin)
         .add_plugins(SimpleObjective)
@@ -193,23 +214,24 @@ fn corridor_app(app: &mut App) {
         .add_plugins(StartTimePluging)
         // .add_plugins(AutoEndSimulationPlugin)
         .add_plugins(SpawnerPlugin)
-        .add_systems(Startup, corridor_setup);
+        .add_systems(Startup, corridor_setup)
+        .insert_resource(TestInterval(interval));
 }
 
-fn corridor_setup(mut commands: Commands, mut materials: ResMut<Assets<ColorMaterial>>) {
+fn corridor_setup(mut commands: Commands, mut materials: ResMut<Assets<ColorMaterial>>, interval: Res<TestInterval>) {
     commands.insert_resource(SimulationConfiguration::default());
 
     let paralelogram_height = 7.;
 
-    let objective_right = commands
-        .spawn((
-            Objective,
-            Ordering(0),
-            Shape::Circle(2.),
-            MeshMaterial2d(materials.add(Color::from(GREEN_500))),
-            Position::from(Vec2::new(42. / 2., 0.0)),
-        ))
-        .id();
+    // let objective_right = commands
+    //     .spawn((
+    //         Objective,
+    //         Ordering(0),
+    //         Shape::Circle(2.),
+    //         MeshMaterial2d(materials.add(Color::from(GREEN_500))),
+    //         Position::from(Vec2::new(42. / 2., 0.0)),
+    //     ))
+    //     .id();
 
     let objective_left = commands
         .spawn((
@@ -217,22 +239,22 @@ fn corridor_setup(mut commands: Commands, mut materials: ResMut<Assets<ColorMate
             Ordering(1),
             Shape::Circle(2.),
             MeshMaterial2d(materials.add(Color::from(GREEN_500))),
-            Position::from(Vec2::new(-42. / 2., 0.0)),
+            Position::from(Vec2::new(-42. / 2. + 4., 0.0)),
         ))
         .id();
 
-    commands.spawn((
-        Spawner,
-        Position::from(Vec2::new((-42. / 2.) + 1., 0.)),
-        SpawnerArea(Vec2::new(1., 21. / 2.)),
-        SpawnerSchedule {
-            start_time: 10.,
-            end_time: 2000000.,
-            interval: 2.,
-            last_spawn: 0.,
-        },
-        SpawnerDestination(objective_right),
-    ));
+    // commands.spawn((
+    //     Spawner,
+    //     Position::from(Vec2::new((-42. / 2.) + 1., 0.)),
+    //     SpawnerArea(Vec2::new(1., 21. / 2.)),
+    //     SpawnerSchedule {
+    //         start_time: 10.,
+    //         end_time: 2000000.,
+    //         interval: interval.0,
+    //         last_spawn: 0.,
+    //     },
+    //     SpawnerDestination(objective_right),
+    // ));
 
     commands.spawn((
         Spawner,
@@ -241,7 +263,7 @@ fn corridor_setup(mut commands: Commands, mut materials: ResMut<Assets<ColorMate
         SpawnerSchedule {
             start_time: 10.,
             end_time: 2000000.,
-            interval: 2.,
+            interval: interval.0,
             last_spawn: 0.,
         },
         SpawnerDestination(objective_left),
